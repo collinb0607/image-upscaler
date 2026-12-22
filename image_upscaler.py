@@ -238,6 +238,9 @@ def run_engine(engine, src, dst, model, on_progress, on_proc):
                 log.append(text)
     proc.wait()
     text = "\n".join(log)
+    if re.search(r"vk(AllocateMemory|QueueSubmit|WaitForFences) failed", text):
+        # It only logs these and carries on, ending normally with a black or garbled picture.
+        raise EngineError(explain_engine_error(text, proc.returncode))
     if proc.returncode != 0 or not os.path.exists(dst):
         raise EngineError(explain_engine_error(text, proc.returncode))
     return text
