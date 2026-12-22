@@ -451,13 +451,13 @@ class UpscalerApp:
         self._update_list_label()
 
         if self._required_missing():
-            self.status.config(text="Some components are missing.")
+            self._status(text="Some components are missing.")
             # Defer so the main window is drawn before the dialog appears.
             self.root.after(200, self.offer_install)
         elif self.engine:
             self._check_gpu()
         else:
-            self.status.config(text="Ready. The upscaler program downloads the first time you use it "
+            self._status(text="Ready. The upscaler program downloads the first time you use it "
                                     f"({ENGINE_ZIPS.get(sys.platform, ENGINE_ZIPS['linux'])[2] / 1e6:.0f} MB).")
 
     def _required_missing(self):
@@ -466,7 +466,7 @@ class UpscalerApp:
     def _check_gpu(self):
         """Run the program once on a tiny picture, to name the graphics chip it
         will use (or find out early that there isn't a usable one)."""
-        self.status.config(text="Checking the graphics chip…")
+        self._status(text="Checking the graphics chip…")
 
         def work():
             tmp = tempfile.mkdtemp(prefix="upscaler-")
@@ -476,11 +476,11 @@ class UpscalerApp:
                                  "realesrgan-x4plus-anime", lambda f: None, lambda p: None)
                 name = gpu_name(log)
                 self.ui(lambda: (setattr(self, "gpu", name or "your graphics chip"),
-                                 self.status.config(text=f"Ready — using {name or 'your graphics chip'}.")))
+                                 self._status(text=f"Ready — using {name or 'your graphics chip'}.")))
             except Exception as e:
                 log_error(f"GPU check: {type(e).__name__}: {e}")
-                self.ui(lambda e=e: self.status.config(
-                    text=f"The upscaler can't run on this computer: {explain_error(e)}", foreground=ERROR))
+                self.ui(lambda e=e: self._status(
+                    text=f"The upscaler can't run on this computer: {explain_error(e)}", error=True))
             finally:
                 shutil.rmtree(tmp, ignore_errors=True)
         threading.Thread(target=work, daemon=True).start()
@@ -499,11 +499,11 @@ class UpscalerApp:
                 f"Image Upscaler needs: {names}\n\n"
                 "Install now? (about 15 MB download)\n\n"
                 f"This runs pip for the Python running this app:\n{sys.executable}"):
-            self.status.config(text="Components missing — nothing can be done until they're installed.")
+            self._status(text="Components missing — nothing can be done until they're installed.")
             return
         self._set_busy(True)
         self.cancel_btn.config(state="disabled")
-        self.status.config(text="Installing… this can take a minute.")
+        self._status(text="Installing… this can take a minute.")
         packages = list(self.missing)
 
         def work():
@@ -522,7 +522,7 @@ class UpscalerApp:
                 self.dnd = enable_drag_and_drop(self.root, self._on_drop, self._on_drag_enter,
                                                 self._update_list_label)
             self._update_list_label()
-            self.status.config(text="Installed! Ready.")
+            self._status(text="Installed! Ready.")
             if self.engine:
                 self._check_gpu()
             for iid, item in self.items.items():  # re-read files added before Pillow existed
@@ -530,7 +530,7 @@ class UpscalerApp:
                 self._set_row(iid, status="Reading…")
                 self.probe_queue.put((iid, item["path"]))
         else:
-            self.status.config(text="Install failed — see the error message.")
+            self._status(text="Install failed — see the error message.")
             messagebox.showerror(
                 "Install failed",
                 "Couldn't install automatically:\n\n" + "\n".join(tail) +
@@ -618,6 +618,9 @@ class UpscalerApp:
         support_link(foot).grid(row=0, column=1, sticky="ne", padx=(12, 0))
 
     # ---- small helpers -------------------------------------------------- #
+    def _status(self, text, error=False):
+        self.status.config(text=text, foreground=ERROR if error else "")
+
     def _scale(self):
         return SCALES[self.v["scale"].get()]
 
@@ -687,7 +690,7 @@ class UpscalerApp:
         """Files or folders dropped or chosen (a folder adds the images directly inside it)."""
         self._update_list_label()
         if self.running:
-            self.status.config(text="Wait for this batch to finish before adding more images.")
+            self._status(text="Wait for this batch to finish before adding more images.")
             return
         found, skipped, empty = [], 0, []
         for p in paths:
@@ -708,7 +711,7 @@ class UpscalerApp:
             notes.append("no images directly inside " + ", ".join(empty) + " (subfolders aren't searched)")
         if notes:
             text = "; ".join(notes)
-            self.status.config(text=text[0].upper() + text[1:] + ".")
+            self._status(text=text[0].upper() + text[1:] + ".")
 
     def _add_paths(self, paths):
         known = {os.path.normcase(os.path.abspath(i["path"])) for i in self.items.values()}
@@ -838,7 +841,7 @@ class UpscalerApp:
         for iid, out in plans:
             self._set_row(iid, status="Skipped (exists)" if out in skip else "Waiting")
         if not jobs:
-            self.status.config(text="Nothing to do: every output file already exists.")
+            self._status(text="Nothing to do: every output file already exists.")
             return
         self.cancelled = False
         self._set_busy(True)
@@ -876,7 +879,7 @@ class UpscalerApp:
             try:
                 def on_progress(done, total):
                     self.ui(lambda: (self.progress.config(value=done / total * 1000),
-                                     self.status.config(text=f"Downloading the upscaler: {done / 1e6:.0f} of "
+                                     self._status(text=f"Downloading the upscaler: {done / 1e6:.0f} of "
                                                              f"{total / 1e6:.0f} MB…")))
                 download_engine(on_progress, self._check_cancel)
                 self.engine = find_engine()
@@ -903,7 +906,7 @@ class UpscalerApp:
                 def on_progress(frac, i=iid, k=k, name=name):
                     self.ui(lambda: (self._set_row(i, status=f"Upscaling {frac * 100:.0f}%"),
                                      self.progress.config(value=(k + frac) / n * 1000),
-                                     self.status.config(text=f"Image {k + 1} of {n}: {name}")))
+                                     self._status(text=f"Image {k + 1} of {n}: {name}")))
                 on_progress(0.0)
                 t0 = time.monotonic()
                 try:
@@ -952,7 +955,7 @@ class UpscalerApp:
         for iid in self.tree.get_children():
             if self.tree.set(iid, "status") == "Waiting":
                 self._set_row(iid, status="Ready")
-        self.status.config(text=text)
+        self._status(text=text)
         if error:
             messagebox.showerror("Upscaler problem", text)
 
@@ -969,7 +972,7 @@ class UpscalerApp:
         text = ("Done! " if not (r["failed"] or r["cancelled"]) else "") + ", ".join(parts) + "."
         if self.gpu:
             text += f" Using {self.gpu}."
-        self.status.config(text=text, foreground="")
+        self._status(text=text)
         if first_out and self.v["reveal"].get() and not self.cancelled:
             reveal_file(first_out)
 
@@ -978,7 +981,7 @@ class UpscalerApp:
         self._set_busy(False)
         detail = "".join(traceback.format_exception(exc, val, tb))
         log_error(detail)
-        self.status.config(text=f"Unexpected error: {val}")
+        self._status(text=f"Unexpected error: {val}")
         messagebox.showerror("Unexpected error", detail[-1500:])
 
     def on_close(self):
