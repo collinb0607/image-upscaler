@@ -58,7 +58,7 @@ SCALES = {"4× (the model's own size)": 4, "2× (made from the 4× result)": 2}
 FORMATS = {"PNG (lossless)": "png", "JPG": "jpg", "WebP": "webp"}
 JPG_QUALITY = 92
 WEBP_QUALITY = 90
-WEBP_MAX_SIDE = 16383
+MAX_SIDE = {"webp": 16383, "jpg": 65535}  # the most pixels per side these formats can store
 # The model always works at 4×. Bigger than this (e.g. a 12-megapixel photo
 # would become 195 MP) takes minutes, gigabytes of memory, and huge files.
 MAX_UPSCALED_PIXELS = 150_000_000
@@ -302,6 +302,14 @@ def prepare_input(path, tmp):
     return out, alpha, icc
 
 
+def check_output_size(width, height, scale, fmt):
+    """Raise EngineError if the result would be too big for its format."""
+    limit = MAX_SIDE.get(fmt)
+    if limit and max(width, height) * scale > limit:
+        raise EngineError(f"{width * scale}×{height * scale} is too big for {'WebP' if fmt == 'webp' else 'JPG'} "
+                          f"({limit} pixels at most). Save as PNG instead.")
+
+
 def finish_output(path, scale, fmt, icc):
     """The upscaled image as file bytes: shrunk to 2× if asked, in the chosen format."""
     import io
@@ -309,9 +317,6 @@ def finish_output(path, scale, fmt, icc):
         im.load()
     if scale == 2:
         im = im.resize((im.width // 2, im.height // 2), Image.Resampling.LANCZOS)
-    if fmt == "webp" and max(im.size) > WEBP_MAX_SIDE:
-        raise EngineError(f"{im.width}×{im.height} is too big for WebP (16383 pixels at most). "
-                          "Save as PNG or JPG instead.")
     if fmt == "jpg" and im.mode == "RGBA":
         bg = Image.new("RGB", im.size, "white")  # JPG can't be see-through
         bg.paste(im, mask=im.getchannel("A"))
@@ -899,6 +904,8 @@ class UpscalerApp:
                 on_progress(0.0)
                 t0 = time.monotonic()
                 try:
+                    info = self.items[iid]["info"]  # (the list can't change during a batch)
+                    check_output_size(info["width"], info["height"], s["scale"], s["fmt"])
                     png, alpha, icc = prepare_input(src, tmp)
                     up = os.path.join(tmp, "out.png")
                     if os.path.exists(up):
