@@ -313,9 +313,9 @@ def check_output_size(width, height, scale, fmt):
                           f"({limit} pixels at most). Save as PNG instead.")
 
 
-def finish_output(path, scale, fmt, icc):
-    """The upscaled image as file bytes: shrunk to 2× if asked, in the chosen format."""
-    import io
+def finish_output(path, scale, fmt, icc, dest):
+    """Save the upscaled image to dest: shrunk to 2× if asked, in the chosen format.
+    Written as it's encoded, never held in memory as a whole file. Returns (width, height)."""
     with Image.open(path) as im:
         im.load()
     if scale == 2:
@@ -324,15 +324,14 @@ def finish_output(path, scale, fmt, icc):
         bg = Image.new("RGB", im.size, "white")  # JPG can't be see-through
         bg.paste(im, mask=im.getchannel("A"))
         im = bg
-    buf = io.BytesIO()
     kw = {"icc_profile": icc} if icc else {}
     if fmt == "jpg":
-        im.convert("RGB").save(buf, "JPEG", quality=JPG_QUALITY, optimize=True, **kw)
+        im.convert("RGB").save(dest, "JPEG", quality=JPG_QUALITY, optimize=True, **kw)
     elif fmt == "webp":
-        im.save(buf, "WEBP", quality=WEBP_QUALITY, method=4, **kw)
+        im.save(dest, "WEBP", quality=WEBP_QUALITY, method=4, **kw)
     else:
-        im.save(buf, "PNG", **kw)
-    return buf.getvalue(), im.size
+        im.save(dest, "PNG", **kw)
+    return im.size
 
 
 def explain_error(e):
@@ -923,16 +922,15 @@ class UpscalerApp:
                         self.gpu = gpu_name(log)
                     self._check_cancel()
                     self.ui(lambda i=iid: self._set_row(i, status="Saving…"))
-                    data, size = finish_output(up, s["scale"], s["fmt"], icc)
                     part = out + ".part"
                     try:
-                        with open(part, "wb") as f:
-                            f.write(data)
+                        size = finish_output(up, s["scale"], s["fmt"], icc, part)
+                        length = os.path.getsize(part)
                         os.replace(part, out)  # a cancel or crash never leaves half a file
                     finally:
                         if os.path.exists(part):
                             os.remove(part)
-                    status = f"Done in {time.monotonic() - t0:.1f} s — {size[0]}×{size[1]}, {fmt_size(len(data))}"
+                    status = f"Done in {time.monotonic() - t0:.1f} s — {size[0]}×{size[1]}, {fmt_size(length)}"
                     results["done"] += 1
                     first_out = first_out or out
                 except Cancelled:
